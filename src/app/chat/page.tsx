@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 import {
   Menu,
@@ -238,7 +239,7 @@ export default function Home() {
     const nextCount = guestCount + 1;
 
     if (!token && nextCount > 10) {
-      alert("Free limit reached. Please Login or Sign Up.");
+      toast.warning("Free limit reached. Please Login or Sign Up.");
       router.push("/auth");
       return;
     }

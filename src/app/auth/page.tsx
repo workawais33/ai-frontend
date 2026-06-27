@@ -2,6 +2,7 @@
 import { loginSchema, registerSchema } from "@/lib/validators/auth";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 
 export default function AuthPage() {
   const router = useRouter();
@@ -55,17 +56,20 @@ export default function AuthPage() {
       const data = await res.json();
 
       if (!res.ok) {
-        alert(data.message || "Something went wrong");
+        toast.error(data.message || "Something went wrong");
         return;
       }
 
       if (isLogin) {
         localStorage.setItem("token", data.access_token);
+        toast.success("Login successful");
         router.push("/chat");
       } else {
-        alert("Account created! Please login.");
+        toast.success("Account created! Please login.");
         setIsLogin(true);
       }
+    } catch (err) {
+      toast.error("Network error. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -97,7 +101,9 @@ export default function AuthPage() {
               onChange={(e) => setName(e.target.value)}
               placeholder="John Doe"
             />
-            {errors.name && <p className="text-red-500 text-sm mt-1">{errors.name}</p>}
+            {errors.name && (
+              <p className="text-red-500 text-sm mt-1">{errors.name}</p>
+            )}
           </div>
         )}
 
@@ -109,7 +115,9 @@ export default function AuthPage() {
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
           />
-          {errors.email && <p className="text-red-500 text-sm mt-1">{errors.email}</p>}
+          {errors.email && (
+            <p className="text-red-500 text-sm mt-1">{errors.email}</p>
+          )}
         </div>
 
         <div className="mb-4">
