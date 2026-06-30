@@ -1,13 +1,23 @@
 "use client";
+
 import { loginSchema, registerSchema } from "@/lib/validators/auth";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+
 export default function AuthPage() {
   const router = useRouter();
 
-  const [isLogin, setIsLogin] = useState(true);
+  const [isLogin, setIsLogin] = useState(() => {
+    if (typeof window === "undefined") return true;
+    const mode = new URLSearchParams(window.location.search).get("mode");
+    return mode !== "signup";
+  });
   const [loading, setLoading] = useState(false);
 
   const [name, setName] = useState("");
@@ -68,93 +78,97 @@ export default function AuthPage() {
         toast.success("Account created! Please login.");
         setIsLogin(true);
       }
-    } catch (err) {
+    } catch {
       toast.error("Network error. Please try again.");
     } finally {
       setLoading(false);
     }
   };
 
-  const inputClass =
-    "w-full px-3 py-2 bg-zinc-800 rounded-md outline-none border border-zinc-700 focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition";
-
   return (
-    <div className="h-screen flex items-center justify-center bg-black text-white px-4">
-      <div className="w-full max-w-md p-6 bg-zinc-900 rounded-2xl shadow-lg border border-zinc-800">
+    <div className="h-screen flex items-center justify-center bg-zinc-950 text-white px-4">
 
-        <h1 className="text-2xl font-semibold mb-2 text-center">
-          {isLogin ? "Welcome back" : "Create account"}
-        </h1>
+      <Card className="w-full max-w-md bg-zinc-900 border border-zinc-800 shadow-xl">
 
-        <p className="text-sm text-zinc-400 text-center mb-6">
-          {isLogin
-            ? "Login to continue to your dashboard"
-            : "Sign up to get started"}
-        </p>
+        <CardHeader className="text-center">
+          <CardTitle className="text-2xl text-white">
+            {isLogin ? "Welcome back" : "Create account"}
+          </CardTitle>
+          <p className="text-sm text-zinc-400 mt-1">
+            {isLogin
+              ? "Login to continue your dashboard"
+              : "Sign up to get started"}
+          </p>
+        </CardHeader>
 
-        {!isLogin && (
-          <div className="mb-3">
-            <label className="text-sm text-zinc-400">Full Name</label>
-            <input
-              className={inputClass}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="John Doe"
+        <CardContent className="space-y-4">
+
+          {!isLogin && (
+            <div className="space-y-1 text-gray-300">
+              <Label>Full Name</Label>
+              <Input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="John Doe"
+                className="bg-zinc-950 border-zinc-800"
+              />
+              {errors.name && (
+                <p className="text-red-500 text-sm">{errors.name}</p>
+              )}
+            </div>
+          )}
+
+          <div className="space-y-1 text-gray-300">
+            <Label>Email</Label>
+            <Input
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="you@example.com"
+              className=" bg-black border-zinc-800"
             />
-            {errors.name && (
-              <p className="text-red-500 text-sm mt-1">{errors.name}</p>
+            {errors.email && (
+              <p className="text-red-500 text-sm">{errors.email}</p>
             )}
           </div>
-        )}
 
-        <div className="mb-3">
-          <label className="text-sm text-zinc-400">Email</label>
-          <input
-            className={inputClass}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            placeholder="you@example.com"
-          />
-          {errors.email && (
-            <p className="text-red-500 text-sm mt-1">{errors.email}</p>
-          )}
-        </div>
+          <div className="space-y-1 text-gray-300">
+            <Label>Password</Label>
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="••••••••"
+              className="bg-zinc-950 border-zinc-800"
+            />
+            {errors.password && (
+              <p className="text-red-500 text-sm">{errors.password}</p>
+            )}
+          </div>
 
-        <div className="mb-4">
-          <label className="text-sm text-zinc-400">Password</label>
-          <input
-            type="password"
-            className={inputClass}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
-          />
-          {errors.password && (
-            <p className="text-red-500 text-sm mt-1">{errors.password}</p>
-          )}
-        </div>
+          <Button
+            onClick={handleAuth}
+            disabled={loading}
+            className="w-full bg-teal-300 hover:bg-teal-300"
+          >
+            {loading
+              ? "Please wait..."
+              : isLogin
+              ? "Login"
+              : "Create Account"}
+          </Button>
 
-        <button
-          onClick={handleAuth}
-          disabled={loading}
-          className="w-full bg-blue-600 hover:bg-blue-700 transition p-2 rounded-md font-medium disabled:opacity-50"
-        >
-          {loading
-            ? "Please wait..."
-            : isLogin
-            ? "Login"
-            : "Create Account"}
-        </button>
+          <p
+            className="text-sm text-center text-zinc-400 cursor-pointer hover:text-white"
+            onClick={() => setIsLogin(!isLogin)}
+          >
+            {isLogin
+              ? "Don't have an account? Sign up"
+              : "Already have an account? Login"}
+          </p>
 
-        <p
-          className="text-sm mt-4 text-center text-zinc-400 cursor-pointer hover:text-white transition"
-          onClick={() => setIsLogin(!isLogin)}
-        >
-          {isLogin
-            ? "Don't have an account? Sign up"
-            : "Already have an account? Login"}
-        </p>
-      </div>
+        </CardContent>
+      </Card>
+
     </div>
   );
 }

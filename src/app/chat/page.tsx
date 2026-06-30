@@ -1,507 +1,557 @@
-"use client";
+  "use client";
 
-import { useState, useEffect, useRef } from "react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { toast } from "sonner";
-import { useRouter } from "next/navigation";
-import {
-  Menu,
-  Copy,
-  Send,
-  Pencil,
-  Trash2,
-  Square,
-  RotateCcw,
-  LogOut,
-} from "lucide-react";
+  import { useState, useEffect, useRef, useMemo } from "react";
+  import ReactMarkdown from "react-markdown";
+  import remarkGfm from "remark-gfm";
+  import { useRouter } from "next/navigation";
+  import { toast } from "sonner";
 
-type Message = {
-  role: "user" | "bot";
-  text: string;
-};
+  import { Button } from "@/components/ui/button";
+  import { Input } from "@/components/ui/input";
 
-type Conversation = {
-  id: number;
-  title: string;
-  messages: Message[];
-};
+  import {
+    Menu,
+    Copy,
+    Send,
+    Trash2,
+    Square,
+    RotateCcw,
+    LogOut,
+    Edit2,
+    Check,
+    X,
+  } from "lucide-react";
 
-function TypingDots() {
-  return (
-    <div className="flex gap-1 text-zinc-400">
-      <span className="animate-bounce">●</span>
-      <span className="animate-bounce [animation-delay:0.2s]">●</span>
-      <span className="animate-bounce [animation-delay:0.4s]">●</span>
-    </div>
-  );
-}
+  type Message = {
+    id?: number;
+    role: "user" | "bot";
+    text: string;
+    createdAt?: string;
+  };
 
-export default function Home() {
-  const router = useRouter();
+  type Conversation = {
+    id: number;
+    title: string;
+    messages: Message[];
+    userId?: number;
+    guestId?: string;
+    createdAt?: string;
+    updatedAt?: string;
+  };
 
-  const [message, setMessage] = useState("");
-  const [conversations, setConversations] = useState<Conversation[]>([]);
-  const [activeChatId, setActiveChatId] = useState<number>(1);
-  const [loading, setLoading] = useState(false);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [guestCount, setGuestCount] = useState(0);
+  // Generate or get guest ID from localStorage
+  const getGuestId = () => {
+    if (typeof window === "undefined") return "";
 
-  const [editingIndex, setEditingIndex] = useState<{
-    chatId: number;
-    msgIndex: number;
-  } | null>(null);
+    let guestId = localStorage.getItem("guestId");
 
-  const [editText, setEditText] = useState("");
+    if (!guestId) {
+      guestId = crypto.randomUUID();
+      localStorage.setItem("guestId", guestId);
+    }
 
-  const bottomRef = useRef<HTMLDivElement>(null);
-  const abortControllerRef = useRef<AbortController | null>(null);
+    return guestId;
+  };
 
-  const activeConversation =
-    conversations.find((c) => c.id === activeChatId) || conversations[0];
+  export default function Home() {
+    const router = useRouter();
 
-  const isLoggedIn =
-    typeof window !== "undefined" && !!localStorage.getItem("token");
+    const [message, setMessage] = useState("");
+    const [conversations, setConversations] = useState<Conversation[]>([]);
+    const [activeChatId, setActiveChatId] = useState<number | null>(null);
+    const [loading, setLoading] = useState(false);
+    const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [isLoggedIn, setIsLoggedIn] = useState(false);
+  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
-    const token = localStorage.getItem("token");
-    const saved = localStorage.getItem("conversations");
-    const savedCount = localStorage.getItem("guestCount");
-
-    if (savedCount) setGuestCount(Number(savedCount));
-
-    const first = {
-      id: Date.now(),
-      title: "New Chat",
-      messages: [],
-    };
-
-    if (!token) {
-      localStorage.removeItem("conversations");
-      setConversations([first]);
-      setActiveChatId(first.id);
-      return;
-    }
-
-    if (!saved) {
-      setConversations([first]);
-      setActiveChatId(first.id);
-      return;
-    }
-
-    try {
-      const parsed = JSON.parse(saved);
-      if (!Array.isArray(parsed) || parsed.length === 0) {
-        setConversations([first]);
-        setActiveChatId(first.id);
-        return;
-      }
-
-      setConversations(parsed);
-      setActiveChatId(parsed[0].id);
-    } catch {
-      localStorage.removeItem("conversations");
-      setConversations([first]);
-      setActiveChatId(first.id);
-    }
+    setMounted(true);
+    setIsLoggedIn(!!localStorage.getItem("token"));
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem("guestCount", guestCount.toString());
-  }, [guestCount]);
+    const [editingId, setEditingId] = useState<number | null>(null);
+    const [editingTitle, setEditingTitle] = useState("");
 
-  useEffect(() => {
-    localStorage.setItem("conversations", JSON.stringify(conversations));
-  }, [conversations]);
+    const abortRef = useRef<AbortController | null>(null);
+    const bottomRef = useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [conversations, activeChatId]);
+    const activeConversation = useMemo(
+      () => conversations.find((c) => c.id === activeChatId) || null,
+      [conversations, activeChatId]
+    );
 
-  const createNewChat = () => {
-    const newChat = {
-      id: Date.now(),
-      title: `Chat ${conversations.length + 1}`,
-      messages: [],
+    // ================= AUTH =================
+    // isLoggedIn initialized from localStorage on mount
+
+    // ================= LOAD CONVERSATIONS =================
+    useEffect(() => {
+      const loadConversations = async () => {
+        try {
+          const API = process.env.NEXT_PUBLIC_API_URL;
+          const token = localStorage.getItem("token");
+          const guestId = !token ? getGuestId() : undefined;
+
+          const headers: Record<string, string> = {};
+          if (token) {
+            headers["Authorization"] = `Bearer ${token}`;
+          } else if (guestId) {
+            headers["x-guest-id"] = guestId;
+          }
+
+          const res = await fetch(`${API}/chat/conversations`, {
+            headers,
+          });
+
+          const data = await res.json();
+          const safe = Array.isArray(data) ? data : data?.data ?? [];
+
+          setConversations(safe);
+          if (safe.length > 0) {
+            setActiveChatId(safe[0].id);
+          } else {
+            const chat: Conversation = {
+    id: -1,
+    title: "New Chat",
+    messages: [],
+  };
+            setConversations([chat]);
+            setActiveChatId(chat.id);
+          }
+        } catch (e) {
+          console.error("Failed to load conversations:", e);
+        }
+      };
+
+      loadConversations();
+    }, [isLoggedIn]);
+
+    // ================= SCROLL =================
+    useEffect(() => {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }, [conversations, activeChatId]);
+
+    // ================= CREATE CHAT =================
+    const createChat = () => {
+      const chat: Conversation = {
+        id: crypto.randomUUID() as any, 
+        title: "New Chat",
+        messages: [],
+      };
+
+      setConversations((p) => [chat, ...p]);
+      setActiveChatId(chat.id);
     };
 
-    setConversations((prev) => [...prev, newChat]);
-    setActiveChatId(newChat.id);
-  };
+    // ================= DELETE CHAT =================
+    const deleteChat = async (id: number) => {
+      try {
+        const API = process.env.NEXT_PUBLIC_API_URL;
+        const token = localStorage.getItem("token");
+        const guestId = !token ? getGuestId() : undefined;
 
-  const renameChat = (id: number) => {
-    const newTitle = prompt("Enter chat title");
-    if (!newTitle) return;
+        const headers: Record<string, string> = {};
+        if (token) {
+          headers["Authorization"] = `Bearer ${token}`;
+        } else if (guestId) {
+          headers["x-guest-id"] = guestId;
+        }
 
-    setConversations((prev) =>
-      prev.map((chat) =>
-        chat.id === id ? { ...chat, title: newTitle } : chat
-      )
-    );
-  };
+        await fetch(`${API}/chat/conversations/${id}`, {
+          method: "DELETE",
+          headers,
+        });
 
-  const deleteChat = (id: number) => {
-    setConversations((prev) => {
-      const updated = prev.filter((c) => c.id !== id);
+        setConversations((p) => {
+          const updated = p.filter((c) => c.id !== id);
+          if (activeChatId === id) setActiveChatId(updated[0]?.id ?? null);
+          return updated;
+        });
 
-      if (updated.length === 0) {
-        const reset = { id: Date.now(), title: "New Chat", messages: [] };
-        setActiveChatId(reset.id);
-        return [reset];
+        toast.success("Conversation deleted");
+      } catch (e) {
+        console.error("Failed to delete conversation:", e);
+        toast.error("Failed to delete conversation");
       }
+    };
 
-      if (activeChatId === id) setActiveChatId(updated[0].id);
-      return updated;
-    });
-  };
+    // ================= UPDATE TITLE =================
+    const updateTitle = async (id: number, newTitle: string) => {
+      if (!newTitle.trim()) return;
 
-  const clearChats = () => {
-    const reset = { id: 1, title: "New Chat", messages: [] };
-    setConversations([reset]);
-    setActiveChatId(1);
-    localStorage.removeItem("conversations");
-  };
+      try {
+        const API = process.env.NEXT_PUBLIC_API_URL;
+        const token = localStorage.getItem("token");
+        const guestId = !token ? getGuestId() : undefined;
 
-  const saveEdit = () => {
-    if (!editingIndex) return;
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        if (token) {
+          headers["Authorization"] = `Bearer ${token}`;
+        } else if (guestId) {
+          headers["x-guest-id"] = guestId;
+        }
 
-    setConversations((prev) =>
-      prev.map((chat) => {
-        if (chat.id !== editingIndex.chatId) return chat;
+        await fetch(`${API}/chat/conversations/${id}`, {
+          method: "PUT",
+          headers,
+          body: JSON.stringify({ title: newTitle }),
+        });
 
-        const updatedMsgs = chat.messages.map((m, i) =>
-          i === editingIndex.msgIndex ? { ...m, text: editText } : m
+        setConversations((p) =>
+          p.map((c) => (c.id === id ? { ...c, title: newTitle } : c))
         );
 
-        return { ...chat, messages: updatedMsgs };
-      })
-    );
+        setEditingId(null);
+        setEditingTitle("");
+        toast.success("Title updated");
+      } catch (e) {
+        console.error("Failed to update title:", e);
+        toast.error("Failed to update title");
+      }
+    };
 
-    setEditingIndex(null);
-    setEditText("");
-  };
+    // ================= COPY =================
+    const copyText = (text: string) => {
+      navigator.clipboard.writeText(text);
+      toast.success("Copied");
+    };
 
-  const deleteMessage = (messageIndex: number) => {
-    setConversations((prev) =>
-      prev.map((chat) =>
-        chat.id === activeChatId
-          ? {
-              ...chat,
-              messages: chat.messages.filter((_, i) => i !== messageIndex),
-            }
-          : chat
-      )
-    );
-  };
+    // ================= REGENERATE =================
+    const regenerate = () => {
+      const chat = activeConversation;
+      if (!chat) return;
 
-  const copyMessage = (text: string) => {
-    navigator.clipboard.writeText(text);
-  };
+      const lastUser = [...chat.messages]
+        .reverse()
+        .find((m) => m.role === "user");
 
-  const regenerateResponse = () => {
-    if (!activeConversation) return;
+      if (!lastUser) return;
 
-    const lastUserMessage = [...activeConversation.messages]
-      .reverse()
-      .find((m) => m.role === "user");
+      setConversations((p) =>
+        p.map((c) =>
+          c.id === chat.id
+            ? { ...c, messages: c.messages.slice(0, -1) }
+            : c
+        )
+      );
 
-    if (!lastUserMessage) return;
+      setTimeout(() => sendMessage(lastUser.text), 0);
+    };
 
-    setConversations((prev) =>
-      prev.map((chat) =>
-        chat.id === activeChatId
-          ? { ...chat, messages: chat.messages.slice(0, -1) }
-          : chat
-      )
-    );
+    // ================= DELETE USER MSG =================
+    const deleteMessage = (i: number) => {
+      setConversations((p) =>
+        p.map((c) =>
+          c.id === activeChatId
+            ? {
+                ...c,
+                messages: c.messages.filter((_, idx) => idx !== i),
+              }
+            : c
+        )
+      );
+    };
 
-    setTimeout(() => {
-  sendMessage(lastUserMessage.text);
-}, 0);
-  };
+    // ================= SEND MESSAGE =================
+    const sendMessage = async (custom?: string) => {
+      const text = (custom ?? message).trim();
+      if (!text || loading || !activeChatId) return;
 
-  const stopGenerating = () => {
-    abortControllerRef.current?.abort();
+      const token = localStorage.getItem("token");
+      const guestId = !token ? getGuestId() : undefined;
+
+      setMessage("");
+      setLoading(true);
+
+      setConversations((p) =>
+        p.map((c) =>
+          c.id === activeChatId
+            ? {
+                ...c,
+                messages: [
+                  ...c.messages,
+                  { role: "user", text },
+                  { role: "bot", text: "" },
+                ],
+              }
+            : c
+        )
+      );
+
+      try {
+        abortRef.current = new AbortController();
+
+        const API = process.env.NEXT_PUBLIC_API_URL;
+
+        const headers: Record<string, string> = {
+          "Content-Type": "application/json",
+        };
+        if (token) {
+          headers["Authorization"] = `Bearer ${token}`;
+        } else if (guestId) {
+          headers["x-guest-id"] = guestId;
+        }
+
+        const res = await fetch(`${API}/chat/send`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            message: text,
+            conversationId: activeChatId,
+            guestId: guestId,
+          }),
+          signal: abortRef.current.signal,
+        });
+        if (res.status === 403) {
+    const data = await res.json();
+
+    toast.error(data.message);
+
     setLoading(false);
-  };
 
-  const logout = () => {
-    localStorage.removeItem("token");
     router.push("/auth");
-  };
 
-  const sendMessage = async (customMessage?: string) => {
-    const token = localStorage.getItem("token");
-    const currentMessage = customMessage ?? message;
-
-    if (!currentMessage.trim()) return;
-
-    const nextCount = guestCount + 1;
-
-    if (!token && nextCount > 10) {
-      toast.warning("Free limit reached. Please Login or Sign Up.");
-      router.push("/auth");
-      return;
-    }
-
-    if (!token) setGuestCount(nextCount);
-
-    setMessage("");
-    setLoading(true);
-
-    setConversations((prev) =>
-      prev.map((chat) =>
-        chat.id === activeChatId
-          ? {
-              ...chat,
-              title:
-                chat.messages.length === 0
-                  ? currentMessage.slice(0, 30)
-                  : chat.title,
-              messages: [
-                ...chat.messages,
-                { role: "user", text: currentMessage },
-                { role: "bot", text: "" },
-              ],
-            }
-          : chat
-      )
-    );
-
-    try {
-      abortControllerRef.current = new AbortController();
-     const API = process.env.NEXT_PUBLIC_API_URL;
-      const response = await fetch(
-  token ? `${API}/chat/send` : `${API}/chat`,
-  {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(token && { Authorization: `Bearer ${token}` }),
-    },
-    body: JSON.stringify({ message: currentMessage }),
-    signal: abortControllerRef.current.signal,
+    return;
   }
-);
 
-      if (!response.body) return;
+        if (!res.ok || !res.body) {
+          throw new Error("Failed to send message");
+        }
 
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
 
-      let aiText = "";
+        let ai = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
 
-        const chunk = decoder.decode(value, { stream: true });
+          ai += decoder.decode(value, { stream: true });
 
-        aiText += chunk;
+          setConversations((p) =>
+            p.map((c) => {
+              if (c.id !== activeChatId) return c;
 
-setConversations((prev) =>
-  prev.map((chat) => {
-    if (chat.id !== activeChatId) return chat;
+              const msgs = [...c.messages];
+              msgs[msgs.length - 1] = { role: "bot", text: ai };
 
-    const updated = [...chat.messages];
-    updated[updated.length - 1] = {
-      role: "bot",
-      text: aiText,
+              return { ...c, messages: msgs };
+            })
+          );
+        }
+      } catch (e: unknown) {
+        if (e instanceof Error && e.name !== "AbortError") {
+          console.error("Failed to send message:", e);
+          toast.error("Failed to send message");
+        }
+      } finally {
+        setLoading(false);
+      }
     };
 
-    return { ...chat, messages: updated };
-  })
-);
-        
-      }
-    } catch (err: any) {
-      if (err?.name !== "AbortError") {
-        setConversations((prev) =>
-          prev.map((chat) =>
-            chat.id === activeChatId
-              ? {
-                  ...chat,
-                  messages: [
-                    ...chat.messages.slice(0, -1),
-                    { role: "bot", text: "Server not responding" },
-                  ],
-                }
-              : chat
-          )
-        );
-      }
-    }
-
-    setLoading(false);
-  };
-
-  if (!activeConversation) {
+    const authButtons = !isLoggedIn ? (
+      <div className="flex gap-2">
+        <Button onClick={() => router.push("/auth?mode=login")}>Login</Button>
+        <Button onClick={() => router.push("/auth?mode=signup")}>Sign Up</Button>
+      </div>
+    ) : (
+      <Button
+        variant="destructive"
+        onClick={() => {
+          localStorage.removeItem("token");
+          setIsLoggedIn(false);
+          router.push("/auth");
+        }}
+      >
+        <LogOut size={16} />
+      </Button>
+    );
+  if (!mounted) {
     return (
-      <div className="h-screen bg-black text-white flex items-center justify-center">
-        Loading...
+      <div className="h-screen bg-[#070A12]" />
+    );
+  }
+    return (
+      <div className="h-screen flex bg-gradient-to-br from-[#070A12] via-[#0B1220] to-[#0A0F1C] text-white">
+
+        {/* SIDEBAR */}
+        <div
+          className={`fixed md:relative z-50 h-full transition-all duration-300
+          ${sidebarOpen ? "w-72" : "w-0 overflow-hidden"} 
+          bg-black/30 backdrop-blur-xl border-r border-white/10`}
+        >
+          <div className="p-2">
+            <Button onClick={() => setSidebarOpen(false)}>
+              <Menu />
+            </Button>
+
+            <Button onClick={createChat} className="w-full mt-2">
+              + New Chat
+            </Button>
+
+            <div className="mt-4 space-y-1 max-h-[calc(100vh-150px)] overflow-y-auto">
+              {conversations.map((c) => (
+                <div
+                  key={c.id}
+                  className={`flex items-center justify-between p-2 rounded hover:bg-white/10 group ${
+                    activeChatId === c.id ? "bg-blue-600/20" : ""
+                  }`}
+                >
+                  {editingId === c.id ? (
+                    <div className="flex-1 flex gap-1">
+                      <Input
+                        autoFocus
+                        value={editingTitle}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") updateTitle(c.id, editingTitle);
+                          if (e.key === "Escape") setEditingId(null);
+                        }}
+                        className="h-6 text-xs bg-white/10"
+                      />
+                      <button
+                        onClick={() => updateTitle(c.id, editingTitle)}
+                        className="p-1"
+                      >
+                        <Check size={14} className="text-green-400" />
+                      </button>
+                      <button
+                        onClick={() => setEditingId(null)}
+                        className="p-1"
+                      >
+                        <X size={14} className="text-red-400" />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => setActiveChatId(c.id)}
+                        className="flex-1 text-left truncate text-sm"
+                      >
+                        {c.title}
+                      </button>
+
+                      <div className="flex gap-1 opacity-0 group-hover:opacity-100">
+                        <button
+                          onClick={() => {
+                            setEditingId(c.id);
+                            setEditingTitle(c.title);
+                          }}
+                          className="p-1"
+                        >
+                          <Edit2 size={14} />
+                        </button>
+
+                        <button
+                          onClick={() => deleteChat(c.id)}
+                          className="p-1"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+
+        {/* FLOATING SIDEBAR BUTTON (FIXED) */}
+        {!sidebarOpen && (
+          <Button
+            className="absolute top-4 left-4 z-50"
+            onClick={() => setSidebarOpen(true)}
+          >
+            <Menu />
+          </Button>
+        )}
+
+        {/* MAIN */}
+        <div className="flex-1 flex flex-col">
+
+          {/* TOP BAR */}
+          <div className="flex justify-between items-center p-3 border-b border-white/10">
+            <h1 className="text-lg font-semibold text-blue-200">
+              AI Assistant
+            </h1>
+
+            {authButtons}
+          </div>
+
+          {/* CHAT */}
+          <div className="flex-1 overflow-y-auto p-4">
+
+            {activeConversation?.messages.map((m, i) => (
+              <div
+                key={i}
+                className={`flex my-3 ${
+                  m.role === "user" ? "justify-end" : "justify-start"
+                }`}
+              >
+                <div className={`p-3 rounded-xl max-w-[75%]
+                  ${m.role === "user"
+                    ? "bg-blue-600/20 border border-blue-400/20"
+                    : "bg-white/5 border border-white/10"
+                  }`}
+                >
+
+                  <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                    {m.text}
+                  </ReactMarkdown>
+
+                  {m.role === "user" && (
+                    <Trash2
+                      size={14}
+                      className="mt-2 cursor-pointer"
+                      onClick={() => deleteMessage(i)}
+                    />
+                  )}
+
+                  {m.role === "bot" && m.text && (
+                    <div className="flex gap-2 mt-2">
+                      <Copy
+                        size={14}
+                        onClick={() => copyText(m.text)}
+                        className="cursor-pointer"
+                      />
+                      <RotateCcw
+                        size={14}
+                        onClick={regenerate}
+                        className="cursor-pointer"
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+
+            <div ref={bottomRef} />
+          </div>
+
+          {/* INPUT */}
+          <div className="p-3 border-t border-white/10 flex gap-2">
+            <Input
+              value={message}
+              onChange={(e) => setMessage(e.target.value)}
+              onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+              className="bg-white/5 border-white/10"
+              placeholder="Type your message..."
+            />
+
+            <Button onClick={() => sendMessage()} disabled={loading}>
+              <Send />
+            </Button>
+
+            {loading && (
+              <Button onClick={() => abortRef.current?.abort()}>
+                <Square />
+              </Button>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
-
-  return (
-    <div className="h-screen flex bg-black text-white overflow-hidden">
-
-      <div className={`bg-zinc-950 border-r border-zinc-800 flex flex-col transition-all duration-300
-        ${sidebarOpen ? "w-72 absolute z-50 h-full md:relative" : "w-0 overflow-hidden"}`}>
-
-        <div className="p-2 flex justify-between border-b border-zinc-800">
-          <button onClick={() => setSidebarOpen(!sidebarOpen)}>
-            <Menu />
-          </button>
-          <button onClick={clearChats}>Clear All</button>
-        </div>
-
-        <button
-          onClick={createNewChat}
-          className="m-2 bg-blue-600 hover:bg-blue-700 rounded-xl py-3"
-        >
-          + New Chat
-        </button>
-
-        <div className="flex-1 overflow-y-auto p-2">
-          {conversations.map((c) => (
-            <div
-              key={c.id}
-              className={`p-3 rounded-xl mb-2 flex justify-between items-center ${
-                activeChatId === c.id ? "bg-zinc-800" : "hover:bg-zinc-900"
-              }`}
-            >
-              <button onClick={() => setActiveChatId(c.id)} className="flex-1 text-left">
-                {c.title}
-              </button>
-
-              <div className="flex gap-2 ml-2">
-                <button onClick={() => renameChat(c.id)}><Pencil size={14} /></button>
-                <button onClick={() => deleteChat(c.id)}><Trash2 size={14} /></button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-      {!sidebarOpen && (
-  <button
-    onClick={() => setSidebarOpen(true)}
-    className="fixed top-4  z-50 bg-zinc-900 p-1 rounded-lg border border-zinc-700"
-  >
-    <Menu />
-  </button>
-)}
-
-      <div className="flex-1 flex flex-col">
-
-        <div className="p-4 border-b border-zinc-800 flex justify-between items-center">
-          <h1 className="font-bold">AI Chat Assistant</h1>
-
-          {!isLoggedIn ? (
-            <div className="flex gap-2">
-              <button onClick={() => router.push("/auth?mode=login")} className="bg-zinc-800 px-3 py-1 rounded-lg">
-                Login
-              </button>
-
-              <button onClick={() => router.push("/auth?mode=signup")} className="bg-blue-600 px-3 py-1 rounded-lg">
-                Sign Up
-              </button>
-            </div>
-          ) : (
-            <button onClick={logout} className="bg-red-600 px-3  py-1 rounded-lg flex gap-2">
-              <LogOut className="mt-1" size={16} />
-              Logout
-            </button>
-          )}
-        </div>
-
-       <div className="flex-1 overflow-y-auto p-4">
-  
-  {activeConversation.messages.length === 0 && (
-    <div className="h-full flex items-center justify-center text-zinc-500 text-lg">
-      Ask anything...
-    </div>
-  )}
-
-  {activeConversation.messages.map((m, i) => (
-    <div key={i} className={`flex my-2 ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-      <div className="p-3 rounded-xl bg-zinc-800 max-w-[80%]">
-
-        {editingIndex?.chatId === activeChatId && editingIndex?.msgIndex === i ? (
-  <div className="flex flex-col gap-2">
-    <input
-      className="bg-zinc-900 p-2 rounded"
-      value={editText}
-      onChange={(e) => setEditText(e.target.value)}
-    />
-
-    <button
-      onClick={saveEdit}
-      className="bg-green-600 px-2 py-1 rounded text-sm"
-    >
-      Save
-    </button>
-  </div>
-) : (
-  <ReactMarkdown remarkPlugins={[remarkGfm]}>
-    {m.text}
-  </ReactMarkdown>
-)}
-
-        {m.role === "user" && (
-          <div className="flex gap-2 mt-2">
-            <button onClick={() => deleteMessage(i)}>
-              <Trash2 size={14} />
-            </button>
-            <button
-              onClick={() => {
-                setEditingIndex({ chatId: activeChatId, msgIndex: i });
-                setEditText(m.text);
-              }}
-            >
-              <Pencil size={14} />
-            </button>
-          </div>
-        )}
-
-        {m.role === "bot" && (
-          <div className="flex gap-2 mt-2">
-            <button onClick={() => copyMessage(m.text)}>
-              <Copy size={14} />
-            </button>
-            <button onClick={regenerateResponse}>
-              <RotateCcw size={14} />
-            </button>
-          </div>
-        )}
-
-      </div>
-    </div>
-  ))}
-
-  {loading && <TypingDots />}
-  <div ref={bottomRef} />
-</div>
-
-        <div className="p-2 flex gap-2 border-t border-zinc-800">
-          <input
-            className="flex-1 bg-zinc-800 p-3 rounded-xl"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && sendMessage()}
-          />
-
-          <button onClick={() => sendMessage()} className="bg-blue-600 px-4 rounded-xl">
-            <Send size={18} />
-          </button>
-
-          {loading && (
-            <button onClick={stopGenerating} className="bg-red-600 px-4 rounded-xl">
-              <Square size={18} />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
